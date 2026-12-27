@@ -28,7 +28,10 @@ export function plan(d: Data, s: Entry, e: Endpoint): Item | undefined {
     label,
     action,
   });
-  if (r.runState === "UNKNOWN") return item("결과 미확인 · 재전송 보류");
+  if (r.runState === "UNKNOWN")
+    return item(
+      e.lostCheckPending ? "자동 재확인 대기" : "결과 미확인 · 재전송 보류",
+    );
   if (stale(e, s)) return;
   if (e.awaitingAutomatic) return item("자동 재확인 대기");
   const state = verdict(r, goal);

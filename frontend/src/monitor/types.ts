@@ -59,6 +59,7 @@ export type Endpoint = {
   failureCheckPending?: boolean;
   recheckedFromFailure?: string | null;
   failureRecheckAt?: string | null;
+  lostCheckPending?: boolean;
   id: number;
   path: string;
   kind: string;

@@ -31,7 +31,7 @@ public class Registry {
                            int used, String lastFailure, Instant failedAt, Instant failureSince, boolean awaitingAutomatic, Instant automaticFailureSince,
                            boolean latencyCheckPending, Long recheckedFromMs,
                            boolean failureCheckPending, String recheckedFromFailure, Instant failureRecheckAt,
-                           Long event) {}
+                           boolean lostCheckPending, Long event) {}
     public record Dashboard(boolean paused, int originLimit, List<MonitorCatalog.Route> routes, List<Entry> services, List<Observations.Summary> changes, List<String> sourceProbes,
                             Map<String,String> sourceFaults, List<ProbeWatch.Status> watches) {}
     private final ProbeWatch watch;
@@ -275,7 +275,7 @@ public class Registry {
                 pending = route.isPresent() && Observer.hasRoom(db,rs.getLong("eid"),route.get(),
                         rs.getDate("today").toLocalDate(),budget.originLimit()-rs.getInt("origin_used"),1);
             }
-            boolean failed = rs.getString("failure")!=null;
+            boolean failed = rs.getString("failure")!=null, lost = "UNKNOWN".equals(rs.getString("run_state"));
             var event = events.get(rs.getLong("open_run"));
             // The menu app holds its alert while the first recheck is pending. Later
             // rechecks only report their time, so a real outage is announced promptly.
@@ -285,10 +285,10 @@ public class Registry {
                     rs.getObject("id")==null ? null : Observations.summary(rs,0),rs.getString("etype"),
                     rs.getInt("used"),rs.getString("last_failure"),instant(rs.getTimestamp("failed_at")),
                     instant(rs.getTimestamp("failure_since")),rs.getBoolean("awaiting_automatic"),
-                    instant(rs.getTimestamp("automatic_failure_since")),pending && !failed,
+                    instant(rs.getTimestamp("automatic_failure_since")),pending && !failed && !lost,
                     rs.getObject("rechecked_from_ms",Long.class),pending && failed && rs.getBoolean("first_failure"),
                     rs.getString("rechecked_from_failure"),
-                    pending && failed ? instant(rs.getTimestamp("recheck_at")) : null,
+                    pending && failed ? instant(rs.getTimestamp("recheck_at")) : null,pending && lost,
                     event==null ? null : event.run()));
         },includeDeleted);
         var services = db.query("""

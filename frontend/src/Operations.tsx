@@ -1600,7 +1600,10 @@ export function Operations({ route }: { route: string }) {
   }
   const confirming =
     d?.services.some((s) =>
-      s.endpoints.some((e) => e.latencyCheckPending || e.failureCheckPending),
+      s.endpoints.some(
+        (e) =>
+          e.latencyCheckPending || e.failureCheckPending || e.lostCheckPending,
+      ),
     ) ?? false;
   useEffect(() => {
     load();

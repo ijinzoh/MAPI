@@ -161,7 +161,7 @@ Content-Type은 관찰 정보로 남긴다. 실제 분석은 본문 파싱 결�
 
 `GET /api/monitor` 응답에 주소별 일일 한도 `originLimit`이 포함된다. 경로의 `awaitingAutomatic`은 자동 실패 이력이 남은 상태에서 최신 수동 관측이 성공했고 자동 주기가 켜져 있을 때 참이다. `automaticFailureSince`는 최근 자동 실패가 시작된 시각이며 수동 성공과 부분 수신이 이 구간을 종료하지 않는다. 기존 `failureSince`는 수동을 포함한 연속 실패의 시작 시각이다.
 
-`failureCheckPending`은 새 장애의 첫 연결 오류나 시간 초과를 곧 자동으로 다시 확인할 때 참이다. 메뉴 앱은 이 값이 참인 동안 실패 알림을 보류하므로 두 번째와 세 번째 재확인을 기다릴 때는 거짓이다. `failureRecheckAt`은 몇 번째든 다음 실패 재확인이 가능해지는 시각이고 남은 재확인이 없으면 null이다. 최신 결과가 재확인이면 `recheckedFromFailure`에 직전에 실패한 유형이 들어간다. 지연 재확인은 각각 `latencyCheckPending`과 `recheckedFromMs`를 쓴다.
+`failureCheckPending`은 새 장애의 첫 연결 오류나 시간 초과를 곧 자동으로 다시 확인할 때 참이다. 메뉴 앱은 이 값이 참인 동안 실패 알림을 보류하므로 두 번째와 세 번째 재확인을 기다릴 때는 거짓이다. `failureRecheckAt`은 몇 번째든 다음 실패 재확인이 가능해지는 시각이고 남은 재확인이 없으면 null이다. 최신 결과가 재확인이면 `recheckedFromFailure`에 직전에 실패한 유형이 들어간다. 지연 재확인은 각각 `latencyCheckPending`과 `recheckedFromMs`를 쓴다. 맥 절전으로 결과가 `UNKNOWN`이 된 관측을 한 번 더 확인할 예정이면 `lostCheckPending`이 참이다.
 
 ## 장애 기록
 

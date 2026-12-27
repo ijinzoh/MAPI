@@ -316,6 +316,113 @@ class IncidentTests {
         assertThat(hits).hasValue(0);
     }
 
+    // An automatic run whose answer never arrived. It was sent 200 seconds ago.
+    private java.sql.Timestamp lost() {
+        failing(null);
+        db.update("truncate incident, host_sleep");
+        db.update("""
+                update observation set run_state='UNKNOWN',status=null,complete=false,duration_ms=0,
+                    requested_at=now()-interval '200 seconds',reserved_at=now()-interval '200 seconds',
+                    lease_owner=gen_random_uuid(),lease_until=now()-interval '20 seconds' where automatic
+                """);
+        status=200;
+        return db.queryForObject("select due from monitored_endpoint",java.sql.Timestamp.class);
+    }
+
+    @Test
+    void runLostToSleepIsCheckedOnceMoreAfterWaking() throws Exception {
+        var due=lost();
+        // A short wake must not spend the only extra read.
+        slept(195,40);
+        assertThat(dashboard().lostCheckPending()).isTrue();
+        assertThat(dashboard().latencyCheckPending()).isFalse();
+        observer.tick();
+        assertThat(hits).hasValue(0);
+        db.update("update host_sleep set ended=now()-interval '61 seconds'");
+        observer.tick();
+        assertThat(hits).hasValue(1);
+        var after=dashboard();
+        assertThat(after.latest().runState()).isEqualTo("COMPLETED");
+        assertThat(after.latest().failure()).isNull();
+        assertThat(after.latest().automatic()).isTrue();
+        assertThat(after.lostCheckPending()).isFalse();
+        assertThat(after.due()).isEqualTo(due.toInstant());
+        assertThat(list().size()).isZero();
+        // Neither a slow answer nor a second loss earns another read.
+        db.update("update observation set duration_ms=1500,requested_at=now()-interval '1 minute' where id=?",after.latest().id());
+        ready();
+        observer.tick();
+        assertThat(hits).hasValue(1);
+        db.update("""
+                update observation set run_state='UNKNOWN',status=null,complete=false,requested_at=now()-interval '190 seconds',
+                    reserved_at=now()-interval '190 seconds',lease_owner=gen_random_uuid(),
+                    lease_until=now()-interval '10 seconds' where id=?
+                """,after.latest().id());
+        assertThat(dashboard().lostCheckPending()).isFalse();
+        observer.tick();
+        assertThat(hits).hasValue(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"no-sleep","slept-before","slept-later","manual","retried","path","origin","paused","rescheduled","imminent","outdated"})
+    void lostRunIsNotRepeatedWithoutASleepOrBeyondLimits(String mode) {
+        lost();
+        if (!List.of("no-sleep","slept-before","slept-later").contains(mode)) slept(195,70);
+        switch (mode) {
+            case "slept-before" -> slept(400,210);
+            case "slept-later" -> {
+                db.update("update observation set requested_at=requested_at-interval '5 minutes',lease_until=lease_until-interval '5 minutes' where automatic");
+                slept(300,70);
+            }
+            case "manual" -> db.update("update observation set automatic=false");
+            case "retried" -> db.update("update observation set attempts=2 where automatic");
+            case "path" -> db.update("update monitored_endpoint set spent=99");
+            case "origin" -> db.update("update provider_budget set used=99 where provider like 'ops:%'");
+            case "paused" -> app.getBean(Registry.class).pause(true);
+            case "rescheduled" -> db.update("update monitored_endpoint set due=due+interval '1 minute'");
+            case "imminent" -> {
+                db.update("update monitored_endpoint set due=now()+interval '45 seconds'");
+                db.update("update observation set next_due=(select due from monitored_endpoint) where automatic");
+            }
+            case "outdated" -> db.update("update observation set requested_at=now()-interval '25 hours' where automatic");
+        }
+        try {
+            assertThat(dashboard().lostCheckPending()).isFalse();
+            observer.tick();
+        } finally { app.getBean(Registry.class).pause(false); }
+        assertThat(hits).hasValue(0);
+    }
+
+    // A slow success, then a recheck that lost its connection.
+    @ParameterizedTest
+    @ValueSource(booleans={true,false})
+    void latencyRecheckCutOffBySleepIsCheckedOnceMore(boolean asleep) throws Exception {
+        failing(null);
+        db.update("truncate incident");
+        db.update("update observation set status=200,complete=true,duration_ms=1500 where automatic");
+        observer.tick();
+        assertThat(hits).hasValue(1);
+        db.update("update observation set requested_at=requested_at-interval '100 seconds'");
+        // Only production routes are blamed on sleep, and only local ones can be requested here.
+        db.update("update incident set cause=?",asleep ? "HOST_SLEEP" : "TARGET_UNREACHABLE");
+        slept(98,40);
+        ready();
+        observer.tick();
+        assertThat(hits).as("short wake").hasValue(1);
+        db.update("update host_sleep set ended=now()-interval '61 seconds'");
+        assertThat(dashboard().failureCheckPending()).isEqualTo(asleep);
+        // The network is still down, so the second failure ends the rechecks.
+        observer.tick();
+        assertThat(hits).hasValue(asleep ? 2 : 1);
+        later(900);
+        db.update("update incident set cause='HOST_SLEEP'");
+        assertThat(dashboard().failureRecheckAt() == null).isEqualTo(asleep);
+        assertThat(list().size()).isOne();
+        if (!asleep) return;
+        observer.tick();
+        assertThat(hits).hasValue(2);
+    }
+
     @Test
     void retryIsRecordedButIsNotARepair() throws Exception {
         status=503;
