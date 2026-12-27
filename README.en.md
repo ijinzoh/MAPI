@@ -81,7 +81,7 @@ The menu app shows status while the browser is closed. Green means everything pa
 
 ## Design choices
 
-- **Unknown is never shown as healthy.** Time when the Mac was asleep appears as a gap. If the server stops mid-request, the result stays unknown and the request is not resent right away, because the other side may already have received it.
+- **Unknown is never shown as healthy.** Time when the Mac was asleep appears as a gap. If the server stops mid-request, the result stays unknown and the request is not resent right away, because the other side may already have received it. An automatic check cut off by sleep is checked once more after the Mac wakes.
 - **Recoveries are credited honestly.** A retry that succeeds is not a repair. Only an action MAPI took and then verified counts as repaired by MAPI. Everything else is listed as recovered without MAPI, including problems you fixed yourself.
 - **Checks stay light.** Only approved public GET routes are called, with daily limits per route and per address. Rechecks run only if enough quota remains for scheduled checks. Each interval allows at most one for a slow response and three for a new connection error or timeout.
 - **Automatic repair is narrow.** It covers restarting optional local probes and refreshing their stale results. It is off by default. MAPI does not restart deployed services or databases.

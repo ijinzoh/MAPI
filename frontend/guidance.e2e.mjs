@@ -248,6 +248,12 @@ try {
   e.latest = gap;
   await show(/마지막 정상 응답/);
   assert.doesNotMatch(await modal.innerText(), /부분 수신|\b0 ms/);
+  // Lost to the Mac's sleep: MAPI asks once more, so nothing is left to the next schedule.
+  e.latest = { ...gap, automatic: true };
+  e.lostCheckPending = true;
+  await show(/깨어난 지 1분이 지나면 자동으로 한 번 더 확인해요/);
+  assert.doesNotMatch(await modal.innerText(), /다시 보내지 않았어요/);
+  delete e.lostCheckPending;
   await page.goto(base + "#observation/10");
   await page.getByText("결과 미확인", { exact: true }).waitFor();
   await page.getByText("마지막 정상 응답", { exact: true }).waitFor();

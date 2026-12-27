@@ -143,9 +143,10 @@ public class Observer {
         if (diagnosis != null) {
             // Never replay an obsolete dashboard action, a gap or a manual-only path.
             requireRunning();
+            // An automatic recheck has its own conditions in RECHECK below.
             if (!(boolean)r.get("automatic") || !(boolean)r.get("verified") || (int)r.get("minutes")==0
                     || !route.automatic() || Boolean.TRUE.equals(r.get("ready"))
-                    || !Boolean.TRUE.equals(db.queryForObject("""
+                    || !auto && !Boolean.TRUE.equals(db.queryForObject("""
                     select coalesce((
                       select id=? and run_state='COMPLETED'
                         and requested_at>clock_timestamp()-? * interval '2 minutes'
@@ -200,24 +201,39 @@ public class Observer {
             (o.requested_at+o.duration_ms*interval '1 millisecond'
               +(array[30,120,300])[%s]*interval '1 second')
             """.formatted(FAILURES);
+    // The Mac's sleep cost an automatic run its answer: either nothing was saved, or the
+    // recheck of a slow success lost its connection. Each schedule gets one more read for
+    // that. A run that was lost without a sleep is never sent again.
+    static final String LOST = """
+            ((o.run_state='UNKNOWN' and exists (select from host_sleep h
+                 where h.began<o.lease_until and h.ended>o.requested_at)
+               or o.run_state='COMPLETED' and coalesce(o.failure in ('NETWORK_ERROR','TIMEOUT'),false)
+                 and exists (select from incident i where i.endpoint_id=e.id and i.opened_run=o.id
+                   and i.closed_at is null and i.cause='HOST_SLEEP')
+                 and exists (select from observation x where x.endpoint_id=e.id and x.automatic
+                   and x.id<o.id and x.next_due=o.next_due))
+              and not exists (select from observation x where x.endpoint_id=e.id and x.automatic
+                and x.id<o.id and x.next_due=o.next_due and x.run_state='UNKNOWN'))
+            """;
     // Extra reads per schedule: one for a slow success, up to three for the scheduled
     // run that opened an incident. An earlier automatic run with the same next_due
     // means that the schedule already spent its extra read.
     static final String CANDIDATE = """
             s.state='ACTIVE' and s.automatic and e.verified and e.minutes>0
               and e.due>now()+interval '1 minute' and e.due=o.next_due
-              and o.run_state='COMPLETED' and o.automatic and o.attempts=1
+              and o.automatic and o.attempts=1
+              and o.requested_at>now()-e.minutes*interval '1 minute'
+              and not (select paused from monitor_control)
+              and (%s or o.run_state='COMPLETED'
               and ((o.failure is null and o.complete and o.status between 200 and 299 and o.duration_ms>%s)
                 or (o.failure in ('NETWORK_ERROR','TIMEOUT')
                   and %s is not null))
-              and o.requested_at>now()-e.minutes*interval '1 minute'
-              and not (select paused from monitor_control)
               and exists (select from observation a where a.next_due=o.next_due
                 and a.id=case when o.failure is null then o.id else (select i.opened_run from incident i
                   where i.endpoint_id=e.id and i.closed_at is null) end
                 and (select x.next_due from observation x where x.endpoint_id=e.id and x.automatic
-                  and x.id<a.id order by x.id desc limit 1) is distinct from a.next_due)
-            """.formatted(LATENCY_TARGET, RECHECK_AT);
+                  and x.id<a.id order by x.id desc limit 1) is distinct from a.next_due))
+            """.formatted(LOST, LATENCY_TARGET, RECHECK_AT);
     // Re-evaluate this query under the endpoint lock before charging either budget.
     private static final String RECHECK = """
             select e.id, o.id as observation_id from monitored_endpoint e
@@ -228,8 +244,11 @@ public class Observer {
             where (b.blocked_until is null or b.blocked_until<=now())
               and (b.lease_until is null or b.lease_until<=now())
               and o.requested_at<=now()-interval '10 seconds'
-              and (o.failure is null or %s<=now()) and
-            """.formatted(RECHECK_AT) + CANDIDATE;
+              and (o.failure is null or %s<=now())
+              -- A sleeping Mac wakes for less than a minute at a time. Sending this then
+              -- would lose the only extra read as well.
+              and (not %s or not exists (select from host_sleep where ended>now()-interval '1 minute')) and
+            """.formatted(RECHECK_AT, LOST) + CANDIDATE;
 
     // Preview on the dashboard with one proposed charge. Repeat under the
     // reservation locks after charging, rolling both budgets back on refusal.

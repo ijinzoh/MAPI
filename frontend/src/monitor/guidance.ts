@@ -182,6 +182,13 @@ export function advice(
       title: "아직 확인한 기록이 없습니다",
       action: "경로를 확인하고 한 번 점검하면 결과가 여기에 표시됩니다.",
     };
+  if (r.runState === "UNKNOWN" && e.lostCheckPending && policy.auto)
+    return {
+      title: "맥이 잠들면서 점검 결과를 받지 못했어요",
+      action:
+        "장애로 세지 않아요. 맥이 깨어난 지 1분이 지나면 자동으로 한 번 더 확인해요. 직접 누를 필요 없어요.",
+      wait: true,
+    };
   if (r.runState === "UNKNOWN")
     return {
       title: "점검 결과를 확인하지 못했어요",
