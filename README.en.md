@@ -111,7 +111,7 @@ python3 scripts/test_backup.py      # daily backup
 You need JDK 21, Node.js 24 or 26, npm, OpenSSL and Docker Compose v2. Start Docker first.
 
 ```sh
-git clone https://github.com/zohijin-k/MAPI.git
+git clone https://github.com/ijinzoh/MAPI.git
 cd MAPI
 sh run.sh --build
 ```

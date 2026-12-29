@@ -153,7 +153,7 @@ python3 scripts/test_backup.py      # 자동 백업
 JDK 21, Node.js 24 또는 26, npm, Docker Compose v2, OpenSSL이 필요합니다. Docker를 켜고 실행하세요.
 
 ```bash
-git clone https://github.com/zohijin-k/MAPI.git
+git clone https://github.com/ijinzoh/MAPI.git
 cd MAPI
 sh run.sh --build
 ```
